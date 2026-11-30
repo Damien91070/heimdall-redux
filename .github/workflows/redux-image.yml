@@ -1,0 +1,55 @@
+name: Heimdall Redux container
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * *'
+  push:
+    tags: ['redux-v*']
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: redux-container
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check source syntax
+        run: |
+          node --check redux/multiweb.js
+          sh -n redux/patch.sh
+          php -l redux/sync.php
+      - name: Build against current upstream
+        run: docker build --pull -t redux-test:local redux/
+      - name: Smoke test
+        run: |
+          docker run -d --name redux-test -e PUID=1000 -e PGID=1000 -p 127.0.0.1:18080:80 redux-test:local
+          trap 'docker logs redux-test; docker rm -f redux-test' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsSL http://127.0.0.1:18080/ -o /tmp/redux.html && grep -q 'multiweb.js' /tmp/redux.html; then break; fi
+            sleep 3
+          done
+          grep -q 'multiweb.js' /tmp/redux.html
+          docker exec redux-test sh -c 'cd /app/www && php artisan route:list --path=multiweb' | grep -q multiweb.preferences
+          curl -fsS http://127.0.0.1:18080/js/multiweb.js -o /tmp/redux.js
+          node --check /tmp/redux.js
+      - name: Publish tested image
+        if: github.event_name != 'schedule'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image=ghcr.io/damien91070/heimdall-redux
+          echo "$GH_TOKEN" | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version=${GITHUB_REF_NAME#redux-v}
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            docker tag redux-test:local "$image:$version"
+            docker push "$image:$version"
+            docker tag redux-test:local "$image:latest"
+            docker push "$image:latest"
+          else
+            docker tag redux-test:local "$image:candidate"
+            docker push "$image:candidate"
+          fi

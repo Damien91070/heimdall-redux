@@ -1,0 +1,13 @@
+services:
+  heimdall-redux:
+    image: ghcr.io/damien91070/heimdall-redux:1.0.0
+    container_name: heimdall-redux
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/Paris
+    volumes:
+      - ./config:/config
+    ports:
+      - "8766:443"
+    restart: unless-stopped
