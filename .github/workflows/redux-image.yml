@@ -3,8 +3,6 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '17 4 * * *'
-  push:
-    tags: ['redux-v*']
 permissions:
   contents: read
   packages: write
@@ -42,14 +40,5 @@ jobs:
         run: |
           image=ghcr.io/damien91070/heimdall-redux
           echo "$GH_TOKEN" | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version=${GITHUB_REF_NAME#redux-v}
-            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-            docker tag redux-test:local "$image:$version"
-            docker push "$image:$version"
-            docker tag redux-test:local "$image:latest"
-            docker push "$image:latest"
-          else
-            docker tag redux-test:local "$image:candidate"
-            docker push "$image:candidate"
-          fi
+          docker tag redux-test:local "$image:candidate"
+          docker push "$image:candidate"
