@@ -1,0 +1,40 @@
+name: Promote validated Redux image
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: Validated image digest
+        required: true
+        default: sha256:ed58932ee41119e27a9387b98f43241964ece9734597ea0893e1db84dfceb729
+      version:
+        description: Stable version
+        required: true
+        default: '1.0.0'
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: redux-container
+  cancel-in-progress: false
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Promote exact registry manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST: ${{ inputs.digest }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          image=ghcr.io/damien91070/heimdall-redux
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools inspect "$image@$DIGEST"
+          docker buildx imagetools create --prefer-index=false --tag "$image:$VERSION" "$image@$DIGEST"
+          docker buildx imagetools create --prefer-index=false --tag "$image:latest" "$image@$DIGEST"
+          for tag in "$VERSION" latest; do
+            actual=$(docker buildx imagetools inspect "$image:$tag" | awk '$1 == "Digest:" {print $2; exit}')
+            test "$actual" = "$DIGEST"
+          done
